@@ -465,13 +465,17 @@ export const SCRIPTURE_ARCHIVES = {
 export function getArchivalChapter(versionId, bookId, chapterNum) {
   const v = versionId || 'kjv';
   const cKey = String(chapterNum);
-  // 1. High-fidelity liturgical passage override (e.g. CEI, BOR liturgical wording)
+  // 1. Full official historic canonical archive from data/bible-${versionId}.json
+  const fullChapter = getChapterFromBible(v, bookId, chapterNum);
+  if (fullChapter && Array.isArray(fullChapter.verses) && fullChapter.verses.length > 0) {
+    return fullChapter;
+  }
+  // 2. Fallback to embedded archival excerpt if full archive is unavailable
   if (SCRIPTURE_ARCHIVES[v]?.[bookId]?.[chapterNum]) {
     return SCRIPTURE_ARCHIVES[v][bookId][chapterNum];
   }
   if (SCRIPTURE_ARCHIVES[v]?.[bookId]?.[cKey]) {
     return SCRIPTURE_ARCHIVES[v][bookId][cKey];
   }
-  // 2. Full official historic canonical archive from data/bible-${versionId}.json
-  return getChapterFromBible(v, bookId, chapterNum);
+  return fullChapter;
 }

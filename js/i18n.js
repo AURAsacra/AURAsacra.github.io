@@ -13,7 +13,7 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'pt', name: 'Portuguese', nativeName: 'Português', flag: '🇵🇹' },
   { code: 'de', name: 'German', nativeName: 'Deutsch', flag: '🇩🇪' },
   { code: 'ru', name: 'Russian', nativeName: 'Русский', flag: '🇷🇺' },
-  { code: 'la', name: 'Latin', nativeName: 'Lingua Latina', flag: '🇻🇦' }
+  { code: 'la', name: 'Latin', nativeName: 'Latina', flag: '🇻🇦' }
 ];
 
 let currentLanguage = 'it'; // Default preferred by user
@@ -5585,10 +5585,90 @@ const WIDGET_NOTIFICATION_TITLES = {
   la: '⛪ Aura Sacra • Versus diei'
 };
 
+const LANGUAGE_NAMES = {
+  en: { en: 'English', it: 'Italian', ro: 'Romanian', la: 'Latin', es: 'Spanish', fr: 'French', de: 'German', pt: 'Portuguese', ru: 'Russian' },
+  it: { en: 'Inglese', it: 'Italiano', ro: 'Rumeno', la: 'Latino', es: 'Spagnolo', fr: 'Francese', de: 'Tedesco', pt: 'Portoghese', ru: 'Russo' },
+  ro: { en: 'Engleză', it: 'Italiană', ro: 'Română', la: 'Latină', es: 'Spaniolă', fr: 'Franceză', de: 'Germană', pt: 'Portugheză', ru: 'Rusă' },
+  fr: { en: 'Anglais', it: 'Italien', ro: 'Roumain', la: 'Latin', es: 'Espagnol', fr: 'Français', de: 'Allemand', pt: 'Portugais', ru: 'Russe' },
+  es: { en: 'Inglés', it: 'Italiano', ro: 'Rumano', la: 'Latín', es: 'Español', fr: 'Francés', de: 'Alemán', pt: 'Portugués', ru: 'Ruso' },
+  pt: { en: 'Inglês', it: 'Italiano', ro: 'Romeno', la: 'Latim', es: 'Espanhol', fr: 'Francês', de: 'Alemão', pt: 'Português', ru: 'Russo' },
+  de: { en: 'Englisch', it: 'Italienisch', ro: 'Rumänisch', la: 'Latein', es: 'Spanisch', fr: 'Französisch', de: 'Deutsch', pt: 'Portugiesisch', ru: 'Russisch' },
+  ru: { en: 'Английский', it: 'Итальянский', ro: 'Румынский', la: 'Латинский', es: 'Испанский', fr: 'Французский', de: 'Немецкий', pt: 'Португальский', ru: 'Русский' },
+  la: { en: 'Anglica', it: 'Italica', ro: 'Dacoromanica', la: 'Latina', es: 'Hispanica', fr: 'Gallica', de: 'Germanica', pt: 'Lusitana', ru: 'Russica' }
+};
+
+const READER_NOTES_BOOKMARKS_I18N = {
+  en: {
+    note: 'Note', viewNote: 'View official note', chapterNotes: 'Official Notes & Cross-References',
+    bookNotes: 'Official Book Notes & Cross-References', crossRefs: 'Cross-references:',
+    noteTruth: 'Truth', noteFact: 'Biblical Fact', noteRecommendation: 'Recommendation', noteReassurance: 'Reassurance',
+    bookmarks: 'Bookmarks', addBookmark: 'Bookmark chapter', removeBookmark: 'Remove bookmark',
+    bookmarkVerse: 'Bookmark verse', bookmarked: 'Bookmarked', noBookmarks: 'No bookmarks saved yet. Tap 🔖 to save a chapter or verse.'
+  },
+  it: {
+    note: 'Nota', viewNote: 'Vedi nota ufficiale', chapterNotes: 'Note Ufficiali e Riferimenti Incrociati',
+    bookNotes: 'Note Ufficiali del Libro e Riferimenti', crossRefs: 'Collegamenti:',
+    noteTruth: 'Verità', noteFact: 'Fatto Biblico', noteRecommendation: 'Raccomandazione', noteReassurance: 'Rassicurazione',
+    bookmarks: 'Segnalibri', addBookmark: 'Salva capitolo nei segnalibri', removeBookmark: 'Rimuovi segnalibro',
+    bookmarkVerse: 'Salva versetto nei segnalibri', bookmarked: 'Salvato', noBookmarks: 'Nessun segnalibro salvato. Tocca 🔖 per salvare un capitolo o versetto.'
+  },
+  ro: {
+    note: 'Notă', viewNote: 'Vezi nota oficială', chapterNotes: 'Note Oficiale și Trimiteri',
+    bookNotes: 'Note Oficiale ale Cărții și Trimiteri', crossRefs: 'Trimiteri:',
+    noteTruth: 'Adevăr', noteFact: 'Fapt Biblic', noteRecommendation: 'Recomandare', noteReassurance: 'Încurajare',
+    bookmarks: 'Semne de carte', addBookmark: 'Salvează capitolul', removeBookmark: 'Elimină semnul de carte',
+    bookmarkVerse: 'Salvează versetul', bookmarked: 'Salvat', noBookmarks: 'Niciun semn de carte salvat. Apasă 🔖 pentru a salva un capitol sau verset.'
+  },
+  fr: {
+    note: 'Note', viewNote: 'Voir la note officielle', chapterNotes: 'Notes Officielles et Références Croisées',
+    bookNotes: 'Notes Officielles du Livre et Références', crossRefs: 'Références :',
+    noteTruth: 'Vérité', noteFact: 'Fait Biblique', noteRecommendation: 'Recommandation', noteReassurance: 'Réconfort',
+    bookmarks: 'Signets', addBookmark: 'Ajouter le chapitre aux signets', removeBookmark: 'Retirer le signet',
+    bookmarkVerse: 'Ajouter le verset aux signets', bookmarked: 'Enregistré', noBookmarks: 'Aucun signet enregistré. Appuyez sur 🔖 pour enregistrer un chapitre ou verset.'
+  },
+  es: {
+    note: 'Nota', viewNote: 'Ver nota oficial', chapterNotes: 'Notas Oficiales y Referencias Cruzadas',
+    bookNotes: 'Notas Oficiales del Libro y Referencias', crossRefs: 'Referencias:',
+    noteTruth: 'Verdad', noteFact: 'Hecho Bíblico', noteRecommendation: 'Recomendación', noteReassurance: 'Consuelo',
+    bookmarks: 'Marcadores', addBookmark: 'Guardar capítulo', removeBookmark: 'Quitar marcador',
+    bookmarkVerse: 'Guardar versículo', bookmarked: 'Guardado', noBookmarks: 'No hay marcadores guardados. Toca 🔖 para guardar un capítulo o versículo.'
+  },
+  pt: {
+    note: 'Nota', viewNote: 'Ver nota oficial', chapterNotes: 'Notas Oficiais e Referências Cruzadas',
+    bookNotes: 'Notas Oficiais do Livro e Referências', crossRefs: 'Referências:',
+    noteTruth: 'Verdade', noteFact: 'Fato Bíblico', noteRecommendation: 'Recomendação', noteReassurance: 'Consolo',
+    bookmarks: 'Marcadores', addBookmark: 'Salvar capítulo', removeBookmark: 'Remover marcador',
+    bookmarkVerse: 'Salvar versículo', bookmarked: 'Salvo', noBookmarks: 'Nenhum marcador salvo. Toque em 🔖 para salvar um capítulo ou versículo.'
+  },
+  de: {
+    note: 'Notiz', viewNote: 'Offizielle Notiz ansehen', chapterNotes: 'Offizielle Notizen & Querverweise',
+    bookNotes: 'Offizielle Buchnotizen & Querverweise', crossRefs: 'Querverweise:',
+    noteTruth: 'Wahrheit', noteFact: 'Biblische Tatsache', noteRecommendation: 'Empfehlung', noteReassurance: 'Ermutigung',
+    bookmarks: 'Lesezeichen', addBookmark: 'Kapitel merken', removeBookmark: 'Lesezeichen entfernen',
+    bookmarkVerse: 'Vers merken', bookmarked: 'Gespeichert', noBookmarks: 'Noch keine Lesezeichen gespeichert. Tippe auf 🔖, um ein Kapitel oder einen Vers zu speichern.'
+  },
+  ru: {
+    note: 'Заметка', viewNote: 'Открыть официальную заметку', chapterNotes: 'Официальные заметки и перекрёстные ссылки',
+    bookNotes: 'Официальные заметки книги и ссылки', crossRefs: 'Ссылки:',
+    noteTruth: 'Истина', noteFact: 'Библейский факт', noteRecommendation: 'Наставление', noteReassurance: 'Утешение',
+    bookmarks: 'Закладки', addBookmark: 'Добавить главу в закладки', removeBookmark: 'Удалить закладку',
+    bookmarkVerse: 'Добавить стих в закладки', bookmarked: 'В закладках', noBookmarks: 'Закладок пока нет. Нажмите 🔖, чтобы сохранить главу или стих.'
+  },
+  la: {
+    note: 'Nota', viewNote: 'Vide notam officialem', chapterNotes: 'Notae Officiales et Loci Paralleli',
+    bookNotes: 'Notae Officiales Libri et Loci Paralleli', crossRefs: 'Loci paralleli:',
+    noteTruth: 'Veritas', noteFact: 'Factum Biblicum', noteRecommendation: 'Monitum', noteReassurance: 'Solatium',
+    bookmarks: 'Signacula', addBookmark: 'Signa caput', removeBookmark: 'Tolle signaculum',
+    bookmarkVerse: 'Signa versum', bookmarked: 'Signatum', noBookmarks: 'Nulla signacula servata sunt. Tange 🔖 ut caput vel versum serves.'
+  }
+};
+
 for (const [language, additions] of Object.entries(SITEWIDE_UI_SUPPLEMENTS)) {
   const widgetModal = Object.fromEntries(WIDGET_MODAL_KEYS.map((key, index) => [key, WIDGET_MODAL_COPY[language][index]]));
   mergeTranslations(TRANSLATIONS[language], {
     ...additions,
+    reader: { ...(additions.reader || {}), ...READER_NOTES_BOOKMARKS_I18N[language] },
+    languages: LANGUAGE_NAMES[language],
     widgetModal: { ...widgetModal, notificationTitle: WIDGET_NOTIFICATION_TITLES[language] }
   });
 }

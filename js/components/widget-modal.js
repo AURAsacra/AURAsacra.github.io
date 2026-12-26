@@ -420,20 +420,23 @@ export async function renderWidgetModal(container, onClose, onNavigate, onOpenSh
         }
 
         const title = t('widgetModal.notificationTitle', '⛪ Aura Sacra • Verse of the Day');
-        const options = {
+        const basicOptions = {
           body: `«${verseData.text}»\n${verseData.citation}`,
           icon: './icons/icon-192.png',
+          data: `./index.html?tab=bible&book=${verseData.book}&chapter=${verseData.chapter}&verse=${verseData.verse}`
+        };
+        const swOptions = {
+          ...basicOptions,
           badge: './icons/icon-192.png',
-          data: `./index.html?tab=bible&book=${verseData.book}&chapter=${verseData.chapter}&verse=${verseData.verse}`,
           vibrate: [200, 100, 200]
         };
 
-        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-          navigator.serviceWorker.ready.then((reg) => {
-            reg.showNotification(title, options);
-          });
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) => reg.showNotification(title, swOptions).catch(() => reg.showNotification(title, basicOptions)))
+            .catch(() => { try { new Notification(title, basicOptions); } catch (e) {} });
         } else {
-          new Notification(title, options);
+          try { new Notification(title, basicOptions); } catch (e) {}
         }
 
         if (statusEl) {

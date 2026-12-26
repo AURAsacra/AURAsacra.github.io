@@ -4,6 +4,7 @@ import { getSetting, setSetting } from './db.js';
 import { playMonasticBell, unlockAudio } from './audio-engine.js';
 import { getCurrentScheduleStatus } from './schedule.js';
 import { t } from './i18n.js';
+import { subscribeToPush, syncPushPreferences, sendTestPushNotification, isPushConfigured } from './push-client.js';
 
 export const MONASTIC_HOURS_PRESETS = {
   // 1. Full Monastic Rhythm (Ora et Labora - 6 Canonical Hours)
@@ -224,6 +225,10 @@ export async function saveMonasticConfig(partial) {
     console.error('Save monastic config error:', err);
   }
   notifyConfigListeners();
+  syncPushPreferences({
+    mode: currentConfig.mode,
+    notificationsEnabled: currentConfig.notificationsEnabled
+  }).catch(() => {});
   return currentConfig;
 }
 
@@ -339,6 +344,7 @@ export async function requestNotificationPermission() {
     const permission = await Notification.requestPermission();
     if (permission === 'granted') {
       await saveMonasticConfig({ notificationsEnabled: true });
+      subscribeToPush().catch(() => {});
       return true;
     }
     return false;
@@ -352,37 +358,42 @@ export async function requestNotificationPermission() {
 function sendSystemNotification(hourObj) {
   const title = `⛪ ${hourObj.name} (${hourObj.time})`;
   const deepLink = getDeepLinkForHour(hourObj);
-  const options = {
+  const basicOptions = {
     body: `${hourObj.sub}\n${hourObj.verse}`,
     icon: './icons/icon-192.png',
-    badge: './icons/icon-192.png',
     tag: `monastic-${hourObj.id}`,
+    data: deepLink
+  };
+  const swOptions = {
+    ...basicOptions,
+    badge: './icons/icon-192.png',
     renotify: true,
     vibrate: [300, 150, 300, 150, 600],
-    data: deepLink,
     actions: [
       { action: 'pray', title: `🙏 ${t('common.prayNow', 'Pray Now')}` },
       { action: 'close', title: `✕ ${t('common.close', 'Close')}` }
     ]
   };
 
-  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-    navigator.serviceWorker.ready
-      .then((reg) => {
-        reg.showNotification(title, options);
-      })
-      .catch(() => {
-        new Notification(title, options);
-      });
-  } else {
+  const fallbackNative = () => {
     try {
-      const n = new Notification(title, options);
+      const n = new Notification(title, basicOptions);
       n.onclick = () => {
         window.focus();
         if (deepLink) window.location.href = deepLink;
         n.close();
       };
     } catch (e) {}
+  };
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.ready
+      .then((reg) => {
+        return reg.showNotification(title, swOptions).catch(() => reg.showNotification(title, basicOptions));
+      })
+      .catch(fallbackNative);
+  } else {
+    fallbackNative();
   }
 }
 
@@ -403,6 +414,9 @@ export function getDeepLinkForHour(hourObj) {
 // Test trigger for settings
 export async function testMonasticNotification(hourId = null) {
   await unlockAudio(false);
+  if (isPushConfigured() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    sendTestPushNotification().catch(() => {});
+  }
   const activeHours = getActiveMonasticHours();
   const target = hourId ? activeHours.find((h) => h.id === hourId) : activeHours[0] || MONASTIC_HOURS_PRESETS.monastic.hours[2];
   if (!target) return;

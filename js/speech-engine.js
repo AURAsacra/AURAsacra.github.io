@@ -44,7 +44,7 @@ export const SUPPORTED_LANGUAGE_VOICES = {
   la: {
     langCode: 'la',
     langTag: 'la',
-    label: 'Lingua Latina',
+    label: 'Latina',
     flag: '🇻🇦',
     bibleTitle: 'Biblia Sacra Vulgata (1592)',
     name: 'Vox Ecclesiastica Latina HD',
@@ -104,15 +104,15 @@ export const SUPPORTED_LANGUAGE_VOICES = {
 };
 
 export const BIBLE_VERSION_LANG_MAP = {
-  'bible-cei': 'it-IT',
-  'bible-kjv': 'en-US',
-  'bible-sinodala': 'ro-RO',
-  'bible-vulgata': 'la',
-  'bible-reina': 'es-ES',
-  'bible-segond': 'fr-FR',
-  'bible-luther': 'de-DE',
-  'bible-almeida': 'pt-PT',
-  'bible-synodal': 'ru-RU'
+  cei: 'it-IT',
+  kjv: 'en-US',
+  sinodala: 'ro-RO',
+  vulgata: 'la',
+  reina: 'es-ES',
+  segond: 'fr-FR',
+  luther: 'de-DE',
+  almeida: 'pt-PT',
+  synodal: 'ru-RU'
 };
 
 export const APP_LANG_MAP = {
@@ -153,10 +153,12 @@ let session = {
   pauseTimer: null
 };
 
-const stateListeners = new Set();
+let stateListeners = new Set();
 let activeAudio = null;
-let preloaderAudio = null;
 let previewAudio = null;
+let audioLoadTimeout = null;
+let speechWatchdogTimeout = null;
+let speechKeepAliveInterval = null;
 
 function getAudioElement() {
   if (!activeAudio && typeof Audio !== 'undefined') {
@@ -507,14 +509,16 @@ export function findBestVoice(langTag, preferredVoiceURI = null) {
     if (explicit && isNeuralOrNaturalVoice(explicit)) return explicit;
   }
 
-  // Only consider genuine neural/natural voices
+  // Only consider genuine neural/natural voices first, then any non-espeak voice for the target language
+  const targetPrefix = (langTag || 'it').split('-')[0].toLowerCase();
   const neuralVoices = availableVoices.filter(v => isNeuralOrNaturalVoice(v));
+  const neuralMatch = neuralVoices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(targetPrefix));
+  if (neuralMatch) return neuralMatch;
+
+  const langMatch = availableVoices.find(v => !isEspeakVoice(v) && v.lang.toLowerCase().replace('_', '-').startsWith(targetPrefix));
+  if (langMatch) return langMatch;
+
   if (neuralVoices.length > 0) {
-    const match = neuralVoices.find(v => {
-      const vLang = v.lang.toLowerCase().replace('_', '-');
-      return vLang.startsWith((langTag || 'it').split('-')[0].toLowerCase());
-    });
-    if (match) return match;
     return neuralVoices[0];
   }
 
@@ -526,19 +530,34 @@ function clearPendingTimers() {
     clearTimeout(session.pauseTimer);
     session.pauseTimer = null;
   }
+  if (audioLoadTimeout) {
+    clearTimeout(audioLoadTimeout);
+    audioLoadTimeout = null;
+  }
+  if (speechWatchdogTimeout) {
+    clearTimeout(speechWatchdogTimeout);
+    speechWatchdogTimeout = null;
+  }
+  if (speechKeepAliveInterval) {
+    clearInterval(speechKeepAliveInterval);
+    speechKeepAliveInterval = null;
+  }
 }
 
 function stopAudioPlayback() {
   if (activeAudio) {
     try {
+      activeAudio.onplay = null;
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
       activeAudio.pause();
-      activeAudio.currentTime = 0;
-      activeAudio.src = '';
     } catch (e) {}
   }
   if (typeof window !== 'undefined' && window.speechSynthesis) {
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
     } catch (e) {}
   }
 }
@@ -601,7 +620,34 @@ function playCurrentSubChunk() {
     return;
   }
 
-  preloadNextChunk();
+  if (audioLoadTimeout) {
+    clearTimeout(audioLoadTimeout);
+    audioLoadTimeout = null;
+  }
+
+  let fallbackTriggered = false;
+  const triggerFallback = (reason) => {
+    if (fallbackTriggered || session.status !== 'playing') return;
+    fallbackTriggered = true;
+    if (audioLoadTimeout) {
+      clearTimeout(audioLoadTimeout);
+      audioLoadTimeout = null;
+    }
+    console.warn(reason);
+    try {
+      audio.onplay = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+    } catch (e) {}
+    try {
+      speakNativeUtterance(chunkText);
+    } catch (e) {
+      clearPendingTimers();
+      session.status = 'paused';
+      notifyState();
+    }
+  };
 
   audio.src = url;
   audio.playbackRate = currentSpeechRate;
@@ -609,12 +655,24 @@ function playCurrentSubChunk() {
     audio.preservesPitch = true;
   }
 
+  audioLoadTimeout = setTimeout(() => {
+    triggerFallback('Audio lector load timeout, falling back to offline device speech');
+  }, 8000);
+
   audio.onplay = () => {
+    if (audioLoadTimeout) {
+      clearTimeout(audioLoadTimeout);
+      audioLoadTimeout = null;
+    }
     session.status = 'playing';
     notifyState();
   };
 
   audio.onended = () => {
+    if (audioLoadTimeout) {
+      clearTimeout(audioLoadTimeout);
+      audioLoadTimeout = null;
+    }
     if (session.status !== 'playing') return;
 
     if (session.subChunkIndex < session.subChunks.length - 1) {
@@ -626,31 +684,13 @@ function playCurrentSubChunk() {
   };
 
   audio.onerror = (err) => {
-    console.warn('Audio lector playback error, falling back to offline device speech:', err);
-    if (session.status !== 'playing') return;
-
-    try {
-      speakNativeUtterance(chunkText);
-    } catch (e) {
-      clearPendingTimers();
-      session.status = 'paused';
-      notifyState();
-    }
+    triggerFallback(`Audio lector playback error, falling back to offline device speech: ${err?.type || 'error'}`);
   };
 
   const playPromise = audio.play();
   if (playPromise !== undefined) {
     playPromise.catch(err => {
-      console.warn('Audio playback start note, falling back to offline device speech:', err);
-      if (session.status === 'playing') {
-        try {
-          speakNativeUtterance(chunkText);
-        } catch (e) {
-          clearPendingTimers();
-          session.status = 'paused';
-          notifyState();
-        }
-      }
+      triggerFallback(`Audio playback start note, falling back to offline device speech: ${err?.message || err}`);
     });
   }
 }
@@ -661,39 +701,104 @@ function speakNativeUtterance(cleanedText) {
     return;
   }
 
-  window.speechSynthesis.cancel();
-
-  const utterance = new SpeechSynthesisUtterance(cleanedText);
-  utterance.rate = currentSpeechRate;
-  utterance.pitch = 1.0;
-
-  const voice = findBestVoice(session.langTag, session.voiceURI);
-  if (voice) {
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-  } else {
-    utterance.lang = session.langTag || 'it-IT';
-  }
-
-  utterance.onstart = () => {
-    session.status = 'playing';
-    notifyState();
-  };
-
-  utterance.onend = () => {
+  const startUtterance = () => {
     if (session.status !== 'playing') return;
-    onItemFinished();
+
+    const utterance = new SpeechSynthesisUtterance(cleanedText);
+    utterance.rate = currentSpeechRate;
+    utterance.pitch = 1.0;
+
+    const voice = findBestVoice(session.langTag, session.voiceURI);
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    } else {
+      utterance.lang = session.langTag || 'it-IT';
+    }
+
+    let settled = false;
+    const finishUtterance = () => {
+      if (settled) return;
+      settled = true;
+      if (speechWatchdogTimeout) {
+        clearTimeout(speechWatchdogTimeout);
+        speechWatchdogTimeout = null;
+      }
+      if (speechKeepAliveInterval) {
+        clearInterval(speechKeepAliveInterval);
+        speechKeepAliveInterval = null;
+      }
+      if (session.status !== 'playing') return;
+      if (session.subChunkIndex < session.subChunks.length - 1) {
+        session.subChunkIndex++;
+        playCurrentSubChunk();
+      } else {
+        onItemFinished();
+      }
+    };
+
+    utterance.onstart = () => {
+      session.status = 'playing';
+      notifyState();
+    };
+
+    utterance.onend = finishUtterance;
+
+    utterance.onerror = (e) => {
+      if (settled) return;
+      if (e.error === 'canceled' || e.error === 'interrupted') {
+        settled = true;
+        return;
+      }
+      console.warn('Native speech error:', e);
+      settled = true;
+      if (speechWatchdogTimeout) {
+        clearTimeout(speechWatchdogTimeout);
+        speechWatchdogTimeout = null;
+      }
+      if (speechKeepAliveInterval) {
+        clearInterval(speechKeepAliveInterval);
+        speechKeepAliveInterval = null;
+      }
+      clearPendingTimers();
+      session.status = 'paused';
+      notifyState();
+    };
+
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+    window.speechSynthesis.speak(utterance);
+
+    // Chrome/Safari speechSynthesis keep-alive & watchdog so onend never hangs silently
+    const maxDurationMs = Math.max(12000, Math.round((cleanedText.length * 140) / currentSpeechRate));
+    speechWatchdogTimeout = setTimeout(() => {
+      if (!settled && session.status === 'playing') {
+        console.warn('Native speech watchdog triggered, advancing to next chunk');
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+        finishUtterance();
+      }
+    }, maxDurationMs);
+
+    speechKeepAliveInterval = setInterval(() => {
+      if (settled || session.status !== 'playing') {
+        clearInterval(speechKeepAliveInterval);
+        speechKeepAliveInterval = null;
+        return;
+      }
+      if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        window.speechSynthesis.pause();
+        window.speechSynthesis.resume();
+      }
+    }, 10000);
   };
 
-  utterance.onerror = (e) => {
-    if (e.error === 'canceled' || e.error === 'interrupted') return;
-    console.warn('Native speech error:', e);
-    clearPendingTimers();
-    session.status = 'paused';
-    notifyState();
-  };
-
-  window.speechSynthesis.speak(utterance);
+  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+    window.speechSynthesis.cancel();
+    setTimeout(startUtterance, 50);
+  } else {
+    startUtterance();
+  }
 }
 
 function playCurrentItem() {
@@ -815,14 +920,15 @@ export async function playVerses({
 }) {
   if (!isSpeechSupported()) return false;
 
-  await unlockAudio(false);
+  unlockAudio(false).catch(() => {});
 
   clearPendingTimers();
   stopAudioPlayback();
 
   let targetLang = langTag;
   if (!targetLang && bibleVersionId) {
-    targetLang = BIBLE_VERSION_LANG_MAP[bibleVersionId] || 'it-IT';
+    const normalizedId = bibleVersionId.replace(/^bible-/, '');
+    targetLang = BIBLE_VERSION_LANG_MAP[normalizedId] || 'it-IT';
   }
   if (!targetLang) targetLang = 'it-IT';
 
@@ -849,6 +955,7 @@ export async function playVerses({
     pauseTimer: null
   };
 
+  notifyState();
   playCurrentItem();
   return true;
 }
@@ -861,7 +968,7 @@ export async function playText({
 }) {
   if (!isSpeechSupported() || !text) return false;
 
-  await unlockAudio(false);
+  unlockAudio(false).catch(() => {});
 
   clearPendingTimers();
   stopAudioPlayback();
@@ -890,6 +997,7 @@ export async function playText({
     pauseTimer: null
   };
 
+  notifyState();
   playCurrentItem();
   return true;
 }
@@ -922,7 +1030,7 @@ export function resume() {
 
   const selectedVoiceURI = session.voiceURI || currentVoiceURI;
   if (selectedVoiceURI.startsWith('voice-human-hd') || selectedVoiceURI === HUMAN_NATURAL_VOICE_URI) {
-    if (activeAudio && activeAudio.src) {
+    if (activeAudio && activeAudio.src && !activeAudio.error && activeAudio.readyState >= 2) {
       activeAudio.play().catch(() => playCurrentSubChunk());
     } else {
       playCurrentSubChunk();

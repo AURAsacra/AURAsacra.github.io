@@ -5,13 +5,15 @@ import { icons } from '../icons.js';
 import { getHighlights, saveHighlight, removeHighlight, getSetting, saveSetting } from '../db.js';
 import { getLanguage, t, onLanguageChange } from '../i18n.js';
 import { CORE_WIDGET_VERSES } from '../widget-verse.js';
-import { playVerses, stop, getSpeechState } from '../speech-engine.js';
+import { playVerses, stop, getSpeechState, togglePlayPause } from '../speech-engine.js';
+import { getNotesForBookChapter } from '../data/bible-notes.js';
 
 let activeBookId = 'matt';
 let activeChapter = 5;
 let activeBibleVersion = null;
 let activeCanon = null;
 let activeHighlights = [];
+let showBookmarksPanel = false;
 const selectedVerses = new Set();
 let lastLoadedLang = null;
 let isInitialAppLoad = true;
@@ -212,6 +214,91 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
     const isPsalm = book.id === 'ps';
     const chapterLabel = isPsalm ? t('reader.psalm', 'Psalm') : t('reader.chapter', 'Chapter');
 
+    const uiLang = getLanguage();
+    const allowedBookIds = new Set(activeBooks.map((b) => b.id));
+    const { isExactChapter, notes: chapterNotes } = getNotesForBookChapter(activeBookId, activeChapter, allowedBookIds);
+    const getBookTitleById = (id) => allAvailableBooks.find((b) => b.id === id)?.title || id;
+
+    const rawBookmarks = await getSetting('bible_bookmarks', []);
+    const bookmarks = Array.isArray(rawBookmarks) ? rawBookmarks : [];
+    const visibleBookmarks = bookmarks.filter((bm) => allowedBookIds.has(bm.bookId));
+    const chapterBookmarkId = `${activeBookId}_${activeChapter}_0`;
+    const isChapterBookmarked = bookmarks.some((bm) => bm.id === chapterBookmarkId);
+
+    const noteCategoryMeta = {
+      truth: {
+        label: t('reader.noteTruth', 'Truth'),
+        cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
+      },
+      fact: {
+        label: t('reader.noteFact', 'Biblical Fact'),
+        cls: 'bg-blue-500/15 text-blue-800 dark:text-blue-300 border-blue-500/30'
+      },
+      recommendation: {
+        label: t('reader.noteRecommendation', 'Recommendation'),
+        cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+      },
+      reassurance: {
+        label: t('reader.noteReassurance', 'Reassurance'),
+        cls: 'bg-purple-500/15 text-purple-800 dark:text-purple-300 border-purple-500/30'
+      }
+    };
+
+    const renderBookChapterNavRow = (position = 'top') => `
+      <div class="flex items-center gap-2 ${position === 'top' ? 'pt-2 border-t border-stone-200/60 dark:border-stone-800/60' : ''} w-full min-w-0">
+        
+        <!-- Book Dropdown -->
+        <select ${position === 'top' ? 'id="select-bible-book"' : ''} class="bible-book-select flex-1 min-w-0 max-w-full bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-display font-semibold text-[var(--text-primary)] focus:outline-none focus:border-amber-600 cursor-pointer shadow-sm truncate notranslate" translate="no" data-nav-pos="${position}">
+          ${Object.entries(testamentGroups)
+            .filter(([_, books]) => books.length > 0)
+            .map(
+              ([group, books]) => `
+            <optgroup label="${group}">
+              ${books
+                .map(
+                  (b) => `
+                <option value="${b.id}" ${b.id === activeBookId ? 'selected' : ''}>
+                  ${b.title}
+                </option>
+              `
+                )
+                .join('')}
+            </optgroup>
+          `
+            )
+            .join('')}
+        </select>
+
+        <!-- Chapter Dropdown -->
+        <select ${position === 'top' ? 'id="select-bible-chapter"' : ''} class="bible-chapter-select w-auto min-w-[7.25rem] sm:min-w-[8.5rem] flex-shrink-0 whitespace-nowrap bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-display font-semibold text-[var(--text-primary)] focus:outline-none focus:border-amber-600 cursor-pointer shadow-sm notranslate" translate="no" data-nav-pos="${position}">
+          ${availableChapters
+            .map(
+              (ch) => `
+            <option value="${ch}" ${ch === activeChapter ? 'selected' : ''}>
+              ${chapterLabel} ${ch}
+            </option>
+          `
+            )
+            .join('')}
+        </select>
+
+        <!-- Chapter Stepper Buttons -->
+        <div class="flex items-center gap-1 flex-shrink-0">
+          <button ${position === 'top' ? 'id="btn-prev-chapter"' : ''} class="bible-prev-chapter-btn p-2 rounded-lg border border-stone-300 dark:border-stone-700 text-[var(--text-secondary)] hover:text-amber-600 hover:border-amber-600 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer" ${
+            !hasPrevChapter ? 'disabled' : ''
+          } data-nav-pos="${position}" title="${t('reader.prevChapter', 'Previous Chapter')}">
+            ${icons.chevronLeft('w-4 h-4')}
+          </button>
+          <button ${position === 'top' ? 'id="btn-next-chapter"' : ''} class="bible-next-chapter-btn p-2 rounded-lg border border-stone-300 dark:border-stone-700 text-[var(--text-secondary)] hover:text-amber-600 hover:border-amber-600 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer" ${
+            !hasNextChapter ? 'disabled' : ''
+          } data-nav-pos="${position}" title="${t('reader.nextChapter', 'Next Chapter')}">
+            ${icons.chevronRight('w-4 h-4')}
+          </button>
+        </div>
+
+      </div>
+    `;
+
     const selectedCount = selectedVerses.size;
     const sortedSelected = [...selectedVerses].sort((a, b) => a - b);
     const currentCitationRange = getCitationRange(book.title, activeChapter, sortedSelected);
@@ -226,11 +313,15 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
           <div class="flex items-center gap-2 w-full">
             <span class="text-amber-600 flex-shrink-0">${icons.book('w-5 h-5')}</span>
             <select id="select-bible-version" class="flex-1 min-w-0 bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 py-2 text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-amber-600 cursor-pointer shadow-sm truncate notranslate" translate="no" title="${t('nav.bible', 'Bible')}">
-              ${SUPPORTED_BIBLES.map((b) => `
+              ${SUPPORTED_BIBLES.map((b) => {
+                const bibleWord = t('nav.bible', 'Bible');
+                const langName = t(`languages.${b.lang}`, b.code);
+                return `
                 <option value="${b.id}" ${b.id === activeBibleVersion ? 'selected' : ''}>
-                  ${b.flag} ${b.label} — ${b.name}
+                  ${b.flag} ${bibleWord} · ${langName}
                 </option>
-              `).join('')}
+              `;
+              }).join('')}
             </select>
             <select id="select-bible-canon" class="w-auto min-w-[120px] max-w-[160px] bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 py-2 text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-amber-600 cursor-pointer shadow-sm truncate notranslate" translate="no" title="${t('reader.canon', 'Scripture Canon')}">
               <option value="catholic" ${activeCanon === 'catholic' ? 'selected' : ''}>🕊️ ${t('reader.canonCatholic', 'Catholic (73)')}</option>
@@ -240,67 +331,60 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
             </select>
           </div>
 
-          <!-- Row 2: Dedicated Full-Width Audio Bible Button -->
-          <div class="w-full">
-            <button id="btn-audio-bible-chapter" class="w-full flex items-center justify-center gap-2 text-xs sm:text-sm font-sans font-semibold text-white bg-amber-600 hover:bg-amber-700 active:bg-amber-800 px-4 py-2 sm:py-2.5 rounded-xl shadow-sm transition transform active:scale-[0.99] cursor-pointer" title="${t('reader.listenChapter', 'Ascolta questo capitolo con Audio-Bibbia')}">
+          <!-- Row 2: Audio Bible + Chapter Bookmark + Bookmarks Drawer -->
+          <div class="flex items-center gap-2 w-full">
+            <button id="btn-audio-bible-chapter" class="flex-1 flex items-center justify-center gap-2 text-xs sm:text-sm font-sans font-semibold text-white bg-amber-600 hover:bg-amber-700 active:bg-amber-800 px-4 py-2 sm:py-2.5 rounded-xl shadow-sm transition transform active:scale-[0.99] cursor-pointer" title="${t('reader.listenChapter', 'Ascolta questo capitolo con Audio-Bibbia')}">
               ${icons.speaker('w-4 h-4')}
               <span id="btn-audio-bible-chapter-label">${t('reader.listenChapter', 'Ascolta')}</span>
             </button>
+            <button id="btn-toggle-chapter-bookmark" class="px-3 py-2 sm:py-2.5 rounded-xl border text-xs sm:text-sm font-sans font-semibold transition flex items-center gap-1.5 cursor-pointer flex-shrink-0 ${
+              isChapterBookmarked
+                ? 'bg-amber-500/20 border-amber-600 text-amber-800 dark:text-amber-300'
+                : 'bg-[var(--bg-secondary)] border-stone-300 dark:border-stone-700 text-[var(--text-secondary)] hover:border-amber-600 hover:text-amber-600'
+            }" title="${isChapterBookmarked ? t('reader.removeBookmark', 'Remove bookmark') : t('reader.addBookmark', 'Bookmark chapter')}">
+              <span>🔖</span>
+              <span class="hidden sm:inline">${isChapterBookmarked ? t('reader.bookmarked', 'Bookmarked') : ''}</span>
+            </button>
+            <button id="btn-toggle-bookmarks-panel" class="px-3 py-2 sm:py-2.5 rounded-xl border text-xs sm:text-sm font-sans font-semibold transition flex items-center gap-1.5 cursor-pointer flex-shrink-0 ${
+              showBookmarksPanel
+                ? 'bg-amber-600 border-amber-600 text-white'
+                : 'bg-[var(--bg-secondary)] border-stone-300 dark:border-stone-700 text-[var(--text-secondary)] hover:border-amber-600 hover:text-amber-600'
+            }" title="${t('reader.bookmarks', 'Bookmarks')}">
+              <span>📚</span>
+              <span class="hidden sm:inline">${t('reader.bookmarks', 'Bookmarks')}</span>
+              <span class="text-[11px] font-mono opacity-80">(${visibleBookmarks.length})</span>
+            </button>
           </div>
+
+          ${
+            showBookmarksPanel
+              ? `
+            <div id="bible-bookmarks-panel" class="pt-2 border-t border-stone-200/60 dark:border-stone-800/60 space-y-2 animate-fade-in notranslate" translate="no">
+              ${
+                visibleBookmarks.length === 0
+                  ? `<p class="text-xs text-[var(--text-muted)] italic py-1">${t('reader.noBookmarks', 'No bookmarks saved yet.')}</p>`
+                  : `<div class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                      ${visibleBookmarks
+                        .map(
+                          (bm) => `
+                        <div class="inline-flex items-center gap-1 bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-lg px-2 py-1 text-xs">
+                          <button class="bookmark-jump-btn font-mono font-semibold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer" data-bm-book="${bm.bookId}" data-bm-chapter="${bm.chapter}" data-bm-verse="${bm.verse || ''}">
+                            🔖 ${getBookTitleById(bm.bookId)} ${bm.chapter}${bm.verse ? `:${bm.verse}` : ''}
+                          </button>
+                          <button class="bookmark-remove-btn text-stone-400 hover:text-red-500 ml-1 cursor-pointer" data-bm-id="${bm.id}" title="${t('reader.removeBookmark', 'Remove bookmark')}">✕</button>
+                        </div>
+                      `
+                        )
+                        .join('')}
+                    </div>`
+              }
+            </div>
+          `
+              : ''
+          }
 
           <!-- Bottom Row: Book, Chapter, and Steppers -->
-          <div class="flex items-center gap-2 pt-2 border-t border-stone-200/60 dark:border-stone-800/60 w-full min-w-0">
-            
-            <!-- Book Dropdown -->
-            <select id="select-bible-book" class="flex-1 min-w-0 max-w-full bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-display font-semibold text-[var(--text-primary)] focus:outline-none focus:border-amber-600 cursor-pointer shadow-sm truncate notranslate" translate="no">
-              ${Object.entries(testamentGroups)
-                .filter(([_, books]) => books.length > 0)
-                .map(
-                  ([group, books]) => `
-                <optgroup label="${group}">
-                  ${books
-                    .map(
-                      (b) => `
-                    <option value="${b.id}" ${b.id === activeBookId ? 'selected' : ''}>
-                      ${b.title}
-                    </option>
-                  `
-                    )
-                    .join('')}
-                </optgroup>
-              `
-                )
-                .join('')}
-            </select>
-
-            <!-- Chapter Dropdown -->
-            <select id="select-bible-chapter" class="w-24 sm:w-32 flex-shrink-0 bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 rounded-xl px-2 sm:px-3 py-2 text-xs sm:text-sm font-display font-semibold text-[var(--text-primary)] focus:outline-none focus:border-amber-600 cursor-pointer shadow-sm notranslate" translate="no">
-              ${availableChapters
-                .map(
-                  (ch) => `
-                <option value="${ch}" ${ch === activeChapter ? 'selected' : ''}>
-                  ${chapterLabel} ${ch}
-                </option>
-              `
-                )
-                .join('')}
-            </select>
-
-            <!-- Chapter Stepper Buttons -->
-            <div class="flex items-center gap-1 flex-shrink-0">
-              <button id="btn-prev-chapter" class="p-2 rounded-lg border border-stone-300 dark:border-stone-700 text-[var(--text-secondary)] hover:text-amber-600 hover:border-amber-600 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer" ${
-                !hasPrevChapter ? 'disabled' : ''
-              } title="${t('reader.prevChapter', 'Previous Chapter')}">
-                ${icons.chevronLeft('w-4 h-4')}
-              </button>
-              <button id="btn-next-chapter" class="p-2 rounded-lg border border-stone-300 dark:border-stone-700 text-[var(--text-secondary)] hover:text-amber-600 hover:border-amber-600 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer" ${
-                !hasNextChapter ? 'disabled' : ''
-              } title="${t('reader.nextChapter', 'Next Chapter')}">
-                ${icons.chevronRight('w-4 h-4')}
-              </button>
-            </div>
-
-          </div>
+          ${renderBookChapterNavRow('top')}
 
         </div>
 
@@ -394,6 +478,23 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
                     </div>
 
                     <div class="flex items-center gap-2">
+                      <button class="bookmark-verse-btn text-xs px-1.5 py-0.5 rounded-md border transition cursor-pointer ${
+                        bookmarks.some((bm) => bm.id === `${activeBookId}_${activeChapter}_${verse.v}`)
+                          ? 'bg-amber-500/20 border-amber-600 text-amber-800 dark:text-amber-300'
+                          : 'border-transparent text-stone-400 hover:text-amber-600'
+                      }" data-bm-verse="${verse.v}" title="${t('reader.bookmarkVerse', 'Bookmark verse')}">
+                        🔖
+                      </button>
+                      ${
+                        isExactChapter && chapterNotes.some((n) => n.verse === verse.v)
+                          ? `
+                        <button class="verse-note-jump-btn flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 rounded-md border border-amber-500/30 font-sans font-medium cursor-pointer" data-note-verse="${verse.v}" title="${t('reader.viewNote', 'View official note')}">
+                          <span>📜</span>
+                          <span>${t('reader.note', 'Note')}</span>
+                        </button>
+                      `
+                          : ''
+                      }
                       <!-- Single Verse Audio Button -->
                       <button class="listen-single-verse-btn flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-600 font-sans font-medium cursor-pointer" data-verse-num="${verse.v}" title="${t('reader.listenFromHere', 'Ascolta da questo versetto')}">
                         ${icons.speaker('w-3.5 h-3.5')}
@@ -417,6 +518,80 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
               .join('')}
           </div>
 
+          ${
+            chapterNotes.length > 0
+              ? `
+            <!-- Official Ecclesiastical Notes & Canon-Filtered Cross-References -->
+            <div id="bible-notes-section" class="mt-8 pt-6 border-t-2 border-stone-300/60 dark:border-stone-800/80 max-w-3xl mx-auto space-y-3 notranslate" translate="no">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm sm:text-base font-display font-bold text-[var(--accent-vermilion)] flex items-center gap-2">
+                  <span>📜</span>
+                  <span>${
+                    isExactChapter
+                      ? t('reader.chapterNotes', uiLang === 'it' ? 'Note Ufficiali e Riferimenti Incrociati' : 'Official Notes & Cross-References')
+                      : t('reader.bookNotes', uiLang === 'it' ? `Note Ufficiali di ${book.title}` : `Official Notes for ${book.title}`)
+                  }</span>
+                </h3>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                  ${chapterNotes.length}
+                </span>
+              </div>
+
+              <div class="space-y-3">
+                ${chapterNotes
+                  .map((note) => {
+                    const cat = noteCategoryMeta[note.category] || noteCategoryMeta.truth;
+                    const noteText = note.text?.[uiLang] || note.text?.en || note.text?.it || '';
+                    return `
+                    <div id="bible-note-${note.chapter}-${note.verse}" class="rounded-xl border border-stone-300/70 dark:border-stone-700/70 bg-[var(--bg-card)]/70 p-3.5 sm:p-4 shadow-xs space-y-2.5">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[11px] font-sans font-bold px-2.5 py-0.5 rounded-full border ${cat.cls}">
+                          ${cat.label}
+                        </span>
+                        <button class="cross-ref-jump-btn text-xs font-mono font-bold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer" data-ref-book="${note.book}" data-ref-chapter="${note.chapter}" data-ref-verse="${note.verse}">
+                          ${book.title} ${note.chapter}:${note.verse}
+                        </button>
+                      </div>
+
+                      <p class="text-xs sm:text-sm font-serif text-[var(--text-primary)] leading-relaxed">
+                        ${noteText}
+                      </p>
+
+                      ${
+                        note.refs && note.refs.length > 0
+                          ? `
+                        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span class="text-[10px] uppercase tracking-wider font-sans text-[var(--text-muted)] mr-1">
+                            ${t('reader.crossRefs', uiLang === 'it' ? 'Collegamenti:' : 'Cross-references:')}
+                          </span>
+                          ${note.refs
+                            .map(
+                              (ref) => `
+                            <button class="cross-ref-jump-btn text-[11px] font-mono font-semibold px-2 py-0.5 rounded-lg bg-[var(--bg-secondary)] border border-stone-300 dark:border-stone-700 text-amber-800 dark:text-amber-300 hover:border-amber-600 hover:bg-amber-500/10 transition cursor-pointer" data-ref-book="${ref.book}" data-ref-chapter="${ref.chapter}" data-ref-verse="${ref.verse}">
+                              🔗 ${getBookTitleById(ref.book)} ${ref.chapter}:${ref.verse}
+                            </button>
+                          `
+                            )
+                            .join('')}
+                        </div>
+                      `
+                          : ''
+                      }
+                    </div>
+                  `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `
+              : ''
+          }
+
+        </div>
+
+        <!-- Bottom Chapter Navigation Bar -->
+        <div class="bg-[var(--bg-card)] border border-stone-300 dark:border-stone-800 rounded-2xl p-3 sm:p-4 shadow-sm">
+          ${renderBookChapterNavRow('bottom')}
         </div>
 
         <!-- Sticky Floating Multi-Verse Action Bar -->
@@ -503,9 +678,14 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
       });
     }
 
+    const scrollToChapterTopIfBottom = (el) => {
+      if (el?.getAttribute('data-nav-pos') === 'bottom') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+
     // 1. Book Selector Change
-    const bookSelect = container.querySelector('#select-bible-book');
-    if (bookSelect) {
+    container.querySelectorAll('.bible-book-select').forEach((bookSelect) => {
       bookSelect.addEventListener('change', async (e) => {
         stop();
         activeBookId = e.target.value;
@@ -516,24 +696,24 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
         selectedVerses.clear();
         activeHighlights = await getHighlights(activeBookId, activeChapter);
         await updateView();
+        scrollToChapterTopIfBottom(bookSelect);
       });
-    }
+    });
 
     // 2. Chapter Selector Change
-    const chapterSelect = container.querySelector('#select-bible-chapter');
-    if (chapterSelect) {
+    container.querySelectorAll('.bible-chapter-select').forEach((chapterSelect) => {
       chapterSelect.addEventListener('change', async (e) => {
         stop();
         activeChapter = parseInt(e.target.value, 10);
         selectedVerses.clear();
         activeHighlights = await getHighlights(activeBookId, activeChapter);
         await updateView();
+        scrollToChapterTopIfBottom(chapterSelect);
       });
-    }
+    });
 
     // 3. Previous Chapter
-    const prevBtn = container.querySelector('#btn-prev-chapter');
-    if (prevBtn) {
+    container.querySelectorAll('.bible-prev-chapter-btn').forEach((prevBtn) => {
       prevBtn.addEventListener('click', async () => {
         stop();
         if (currentChapterIndex > 0) {
@@ -546,12 +726,12 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
         selectedVerses.clear();
         activeHighlights = await getHighlights(activeBookId, activeChapter);
         await updateView();
+        scrollToChapterTopIfBottom(prevBtn);
       });
-    }
+    });
 
     // 4. Next Chapter
-    const nextBtn = container.querySelector('#btn-next-chapter');
-    if (nextBtn) {
+    container.querySelectorAll('.bible-next-chapter-btn').forEach((nextBtn) => {
       nextBtn.addEventListener('click', async () => {
         stop();
         if (currentChapterIndex < availableChapters.length - 1) {
@@ -564,8 +744,9 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
         selectedVerses.clear();
         activeHighlights = await getHighlights(activeBookId, activeChapter);
         await updateView();
+        scrollToChapterTopIfBottom(nextBtn);
       });
-    }
+    });
 
     // 5. Select All / Deselect All
     const selectAllBtn = container.querySelector('#btn-toggle-select-all');
@@ -729,7 +910,6 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
         const state = getSpeechState();
         const currentTitle = `${book.title} ${isPsalm ? '' : `${chapterLabel} `}${activeChapter}`;
         if (state && (state.status === 'playing' || state.status === 'paused') && state.title === currentTitle) {
-          const { togglePlayPause } = await import('../speech-engine.js');
           togglePlayPause();
         } else {
           let startIdx = 0;
@@ -779,6 +959,116 @@ export async function renderBibleReader(container, onOpenShareCard, deepLinkOpti
         });
       });
     }
+
+    // 14. Verse Note Jump & Cross-Reference Navigation Handlers
+    container.querySelectorAll('.verse-note-jump-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vNum = btn.getAttribute('data-note-verse');
+        const targetEl = container.querySelector(`#bible-note-${activeChapter}-${vNum}`) || container.querySelector('#bible-notes-section');
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          targetEl.classList.add('ring-2', 'ring-amber-500');
+          setTimeout(() => targetEl.classList.remove('ring-2', 'ring-amber-500'), 2500);
+        }
+      });
+    });
+
+    container.querySelectorAll('.cross-ref-jump-btn').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const targetBook = btn.getAttribute('data-ref-book');
+        const targetChapter = parseInt(btn.getAttribute('data-ref-chapter'), 10);
+        const targetVerse = parseInt(btn.getAttribute('data-ref-verse'), 10);
+        if (!targetBook || !targetChapter || !allowedBookIds.has(targetBook)) return;
+
+        stop();
+        activeBookId = targetBook;
+        activeChapter = targetChapter;
+        selectedVerses.clear();
+        activeHighlights = await getHighlights(activeBookId, activeChapter);
+        await updateView();
+
+        if (targetVerse) {
+          setTimeout(() => {
+            const verseEl = container.querySelector(`[data-verse-num="${targetVerse}"]`);
+            if (verseEl) {
+              verseEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              verseEl.classList.add('ring-2', 'ring-amber-500', 'bg-amber-500/15', 'rounded-xl', 'transition-all');
+              setTimeout(() => verseEl.classList.remove('ring-2', 'ring-amber-500'), 4000);
+            }
+          }, 120);
+        }
+      });
+    });
+
+    // 15. Bookmarks Handlers (Chapter, Verse, Panel Toggle, Jump, Remove)
+    const toggleBookmarkItem = async (bmBookId, bmChapter, bmVerse = null) => {
+      const id = `${bmBookId}_${bmChapter}_${bmVerse || 0}`;
+      const current = Array.isArray(await getSetting('bible_bookmarks', [])) ? await getSetting('bible_bookmarks', []) : [];
+      const exists = current.some((bm) => bm.id === id);
+      const updated = exists
+        ? current.filter((bm) => bm.id !== id)
+        : [{ id, bookId: bmBookId, chapter: bmChapter, verse: bmVerse, createdAt: new Date().toISOString() }, ...current];
+      await saveSetting('bible_bookmarks', updated);
+      await updateView();
+    };
+
+    container.querySelector('#btn-toggle-chapter-bookmark')?.addEventListener('click', () => {
+      toggleBookmarkItem(activeBookId, activeChapter, null);
+    });
+
+    container.querySelector('#btn-toggle-bookmarks-panel')?.addEventListener('click', async () => {
+      showBookmarksPanel = !showBookmarksPanel;
+      await updateView();
+    });
+
+    container.querySelectorAll('.bookmark-verse-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vNum = parseInt(btn.getAttribute('data-bm-verse'), 10);
+        if (vNum) toggleBookmarkItem(activeBookId, activeChapter, vNum);
+      });
+    });
+
+    container.querySelectorAll('.bookmark-remove-btn').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-bm-id');
+        const current = Array.isArray(await getSetting('bible_bookmarks', [])) ? await getSetting('bible_bookmarks', []) : [];
+        await saveSetting('bible_bookmarks', current.filter((bm) => bm.id !== id));
+        await updateView();
+      });
+    });
+
+    container.querySelectorAll('.bookmark-jump-btn').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const targetBook = btn.getAttribute('data-bm-book');
+        const targetChapter = parseInt(btn.getAttribute('data-bm-chapter'), 10);
+        const targetVerseAttr = btn.getAttribute('data-bm-verse');
+        const targetVerse = targetVerseAttr ? parseInt(targetVerseAttr, 10) : null;
+        if (!targetBook || !targetChapter || !allowedBookIds.has(targetBook)) return;
+
+        stop();
+        activeBookId = targetBook;
+        activeChapter = targetChapter;
+        selectedVerses.clear();
+        activeHighlights = await getHighlights(activeBookId, activeChapter);
+        await updateView();
+
+        if (targetVerse) {
+          setTimeout(() => {
+            const verseEl = container.querySelector(`[data-verse-num="${targetVerse}"]`);
+            if (verseEl) {
+              verseEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              verseEl.classList.add('ring-2', 'ring-amber-500', 'bg-amber-500/15', 'rounded-xl', 'transition-all');
+              setTimeout(() => verseEl.classList.remove('ring-2', 'ring-amber-500'), 4000);
+            }
+          }, 120);
+        }
+      });
+    });
   }
 
   await updateView();

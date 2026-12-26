@@ -1,6 +1,6 @@
 // Aura Sacra Service Worker - 100% Offline & Airplane Mode Resilient
 // Cross-platform auto-update support for iOS Safari Web App, Android PWA & Desktop
-const CACHE_NAME = 'aura-sacra-v1.9.7';
+const CACHE_NAME = 'aura-sacra-v1.9.18';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -19,6 +19,8 @@ const ASSETS_TO_CACHE = [
   './js/tailwindcss.js',
   './js/app.js',
   './js/monastic-hours.js',
+  './js/push-config.js',
+  './js/push-client.js',
   './js/candle-timer.js',
   './js/widget-verse.js',
   './js/i18n.js',
@@ -43,6 +45,8 @@ const ASSETS_TO_CACHE = [
   './js/data/scriptures.js',
   './js/data/bible-books-i18n.js',
   './js/data/scripture-archives.js',
+  './js/data/bible-notes.js',
+  './js/data/bible-notes-i18n.js',
   './js/data/penance.js',
   './js/data/penance-i18n.js',
   './js/data/promises.js',
@@ -189,7 +193,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isCodeOrMarkup) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-cache' })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const cloned = networkResponse.clone();
