@@ -7,4 +7,4 @@ crons = ["*/15 * * * *"]
 
 [[kv_namespaces]]
 binding = "SUBSCRIPTIONS"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "2d82a0422e2f4c9296ac31bdddd90f25"
